@@ -4,10 +4,14 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Download, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Download, RotateCcw } from 'lucide-react';
 import { CampaignBrief, WorkspaceSection } from './types/campaign';
 import { CAMPAIGN_PRESETS } from './data/presets';
-import { computeBriefMetrics } from './utils/copyMetrics';
+import {
+  BRIEF_TARGET_PROFILES,
+  BriefTargetProfileId,
+  computeBriefMetrics,
+} from './utils/copyMetrics';
 import { downloadDocx } from './utils/docExporter';
 import { EditorialPlate } from './components/EditorialPlate';
 import { ConceptSection } from './components/ConceptSection';
@@ -55,9 +59,18 @@ function loadInitialBrief(): CampaignBrief {
 export default function App() {
   const [brief, setBrief] = useState<CampaignBrief>(loadInitialBrief);
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('concept');
+  const [targetProfileId, setTargetProfileId] = useState<BriefTargetProfileId>('academic');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [showSavedNotice, setShowSavedNotice] = useState(false);
+
   const workspaceRef = useRef<HTMLElement | null>(null);
+  const hasMountedRef = useRef(false);
+  const skipNextSavedNoticeRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+  const saveDebounceRef = useRef<number | null>(null);
+  const hideNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -65,6 +78,39 @@ export default function App() {
     } catch {
       // Ignore quota errors in restricted storage contexts
     }
+
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+    }
+    if (hideNoticeTimerRef.current !== null) {
+      window.clearTimeout(hideNoticeTimerRef.current);
+    }
+
+    setSaveState('saving');
+
+    saveDebounceRef.current = window.setTimeout(() => {
+      const formattedTime = new Date().toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      setSaveState('saved');
+      setLastSavedAt(formattedTime);
+
+      if (skipNextSavedNoticeRef.current) {
+        skipNextSavedNoticeRef.current = false;
+        return;
+      }
+
+      setShowSavedNotice(true);
+      hideNoticeTimerRef.current = window.setTimeout(() => {
+        setShowSavedNotice(false);
+      }, 2400);
+    }, 400);
   }, [brief]);
 
   useEffect(() => {
@@ -72,11 +118,18 @@ export default function App() {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (saveDebounceRef.current !== null) {
+        window.clearTimeout(saveDebounceRef.current);
+      }
+      if (hideNoticeTimerRef.current !== null) {
+        window.clearTimeout(hideNoticeTimerRef.current);
+      }
     };
   }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
+    setShowSavedNotice(false);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -90,6 +143,7 @@ export default function App() {
   };
 
   const handleSelectPreset = (key: CampaignBrief['presetKey']) => {
+    skipNextSavedNoticeRef.current = true;
     setBrief(cloneBrief(CAMPAIGN_PRESETS[key]));
     const label = PRESET_TABS.find((p) => p.key === key)?.label || 'Preset';
     showToast(
@@ -100,6 +154,7 @@ export default function App() {
   };
 
   const handleResetCurrentPreset = () => {
+    skipNextSavedNoticeRef.current = true;
     setBrief(cloneBrief(CAMPAIGN_PRESETS[brief.presetKey]));
     showToast('Restored current template defaults.');
   };
@@ -116,7 +171,19 @@ export default function App() {
     showToast('Exported formatted Word (.docx) portfolio brief.');
   };
 
-  const metrics = computeBriefMetrics(brief);
+  const activeTargets = BRIEF_TARGET_PROFILES[targetProfileId];
+  const metrics = computeBriefMetrics(brief, activeTargets);
+  const wordPct = Math.min(100, Math.round((metrics.totalWords / metrics.targetWords) * 100));
+  const deliverablePct = Math.min(
+    100,
+    Math.round((metrics.deliverablesReady / metrics.deliverablesTotal) * 100)
+  );
+  const suiteTargetTotal = metrics.targetCharacters + metrics.targetTaglines;
+  const suiteCurrentTotal = Math.min(metrics.characterCount, metrics.targetCharacters) +
+    Math.min(metrics.taglineCount, metrics.targetTaglines);
+  const suitePct = Math.min(100, Math.round((suiteCurrentTotal / suiteTargetTotal) * 100));
+  const effortPct = Math.min(100, Math.round((metrics.loggedHours / metrics.targetHours) * 100));
+  const wordsRemaining = Math.max(0, metrics.targetWords - metrics.totalWords);
   const currentIdx = NAV_ITEMS.findIndex((item) => item.id === activeSection);
   const prevItem = currentIdx > 0 ? NAV_ITEMS[currentIdx - 1] : null;
   const nextItem = currentIdx < NAV_ITEMS.length - 1 ? NAV_ITEMS[currentIdx + 1] : null;
@@ -265,43 +332,137 @@ export default function App() {
               </button>
             </div>
 
-            {/* 4-Column Quantitative Manuscript Strip */}
-            <dl className="grid grid-cols-2 gap-6 border-t border-[#E4E4E0] pt-6 sm:grid-cols-4">
-              <div>
-                <dt className="text-xs text-[#575752]">Manuscript Volume</dt>
-                <dd className="mt-1 font-mono-tabular text-2xl font-medium text-[#141413]">
+            {/* Brief Requirement Target Profile Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E4E4E0] pt-6">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-semibold text-[#141413]">Brief Target Benchmark</span>
+                <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F1F1EE] p-1">
+                  {(Object.keys(BRIEF_TARGET_PROFILES) as BriefTargetProfileId[]).map((pid) => {
+                    const profile = BRIEF_TARGET_PROFILES[pid];
+                    const active = targetProfileId === pid;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => setTargetProfileId(pid)}
+                        className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-white text-[#141413] shadow-xs'
+                            : 'text-[#575752] hover:text-[#141413]'
+                        }`}
+                      >
+                        {profile.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <span className="font-mono-tabular text-xs text-[#575752]">
+                Target: {metrics.targetWords.toLocaleString()} words · {metrics.deliverablesTotal}{' '}
+                deliverables · {metrics.targetHours}h effort
+              </span>
+            </div>
+
+            {/* 4-Column Quantitative Manuscript Strip (Current / Target) */}
+            <dl className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-xs text-[#575752]">Manuscript Volume</dt>
+                  <span className="font-mono-tabular text-[11px] text-[#575752]">{wordPct}%</span>
+                </div>
+                <dd className="font-mono-tabular text-2xl font-medium text-[#141413]">
                   {metrics.totalWords.toLocaleString()}
-                  <span className="ml-1.5 font-sans text-xs font-normal text-[#575752]">
-                    words · {metrics.estimatedReadMinutes} min
+                  <span className="text-base font-normal text-[#7A7A73]">
+                    /{metrics.targetWords.toLocaleString()}
                   </span>
                 </dd>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[#E4E4E0]">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-all duration-200"
+                    style={{ width: `${wordPct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-[#575752]">
+                  {wordsRemaining === 0
+                    ? `Target met · ${metrics.estimatedReadMinutes} min read`
+                    : `${wordsRemaining.toLocaleString()} words to target · ${metrics.estimatedReadMinutes} min read`}
+                </p>
               </div>
-              <div>
-                <dt className="text-xs text-[#575752]">Required Deliverables</dt>
-                <dd className="mt-1 font-mono-tabular text-2xl font-medium text-[#141413]">
-                  {metrics.deliverablesReady} / {metrics.deliverablesTotal}
-                  <span className="ml-1.5 font-sans text-xs font-normal text-[#575752]">
-                    sections drafted
+
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-xs text-[#575752]">Required Deliverables</dt>
+                  <span className="font-mono-tabular text-[11px] text-[#575752]">
+                    {deliverablePct}%
+                  </span>
+                </div>
+                <dd className="font-mono-tabular text-2xl font-medium text-[#141413]">
+                  {metrics.deliverablesReady}
+                  <span className="text-base font-normal text-[#7A7A73]">
+                    /{metrics.deliverablesTotal}
                   </span>
                 </dd>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[#E4E4E0]">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-all duration-200"
+                    style={{ width: `${deliverablePct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-[#575752]">
+                  {metrics.deliverablesReady === metrics.deliverablesTotal
+                    ? 'All brief deliverables drafted'
+                    : `${metrics.deliverablesTotal - metrics.deliverablesReady} sections remaining`}
+                </p>
               </div>
-              <div>
-                <dt className="text-xs text-[#575752]">Cast &amp; Tagline Suite</dt>
-                <dd className="mt-1 font-mono-tabular text-2xl font-medium text-[#141413]">
-                  {metrics.characterCount} / {metrics.taglineCount}
-                  <span className="ml-1.5 font-sans text-xs font-normal text-[#575752]">
-                    characters · lines
+
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-xs text-[#575752]">Cast &amp; Tagline Suite</dt>
+                  <span className="font-mono-tabular text-[11px] text-[#575752]">{suitePct}%</span>
+                </div>
+                <dd className="font-mono-tabular text-2xl font-medium text-[#141413]">
+                  {metrics.characterCount}
+                  <span className="text-base font-normal text-[#7A7A73]">
+                    /{metrics.targetCharacters}
+                  </span>
+                  <span className="mx-1.5 text-base font-normal text-[#A3A39C]">·</span>
+                  {metrics.taglineCount}
+                  <span className="text-base font-normal text-[#7A7A73]">
+                    /{metrics.targetTaglines}
                   </span>
                 </dd>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[#E4E4E0]">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-all duration-200"
+                    style={{ width: `${suitePct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-[#575752]">
+                  Characters (target {metrics.targetCharacters}+) · Taglines (target{' '}
+                  {metrics.targetTaglines}+)
+                </p>
               </div>
-              <div>
-                <dt className="text-xs text-[#575752]">Revision &amp; Effort</dt>
-                <dd className="mt-1 font-mono-tabular text-2xl font-medium text-[#141413]">
-                  {metrics.rubricChecked}/{metrics.rubricTotal}
-                  <span className="ml-1.5 font-sans text-xs font-normal text-[#575752]">
-                    checked · {metrics.loggedHours}h logged
+
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-xs text-[#575752]">Effort &amp; Revision Audit</dt>
+                  <span className="font-mono-tabular text-[11px] text-[#575752]">{effortPct}%</span>
+                </div>
+                <dd className="font-mono-tabular text-2xl font-medium text-[#141413]">
+                  {metrics.loggedHours}
+                  <span className="text-base font-normal text-[#7A7A73]">
+                    /{metrics.targetHours}h
                   </span>
                 </dd>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[#E4E4E0]">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB] transition-all duration-200"
+                    style={{ width: `${effortPct}%` }}
+                  />
+                </div>
+                <p className="text-xs text-[#575752]">
+                  Rubric {metrics.rubricChecked}/{metrics.rubricTotal} verified
+                </p>
               </div>
             </dl>
           </div>
@@ -403,18 +564,41 @@ export default function App() {
           <p>
             Folio &amp; Spine · Creative Concept Development &amp; Storytelling Portfolio Workbench
           </p>
-          <p>Drafts save automatically in your browser · Export .DOCX, .DOC, or .MD anytime</p>
+          <p className="font-mono-tabular">
+            {saveState === 'saving'
+              ? 'Saving draft…'
+              : saveState === 'saved' && lastSavedAt
+              ? `Draft saved at ${lastSavedAt} · Export .DOCX, .DOC, or .MD anytime`
+              : 'All edits save locally · Export .DOCX, .DOC, or .MD anytime'}
+          </p>
         </div>
       </footer>
 
-      {/* Subtle Transient Feedback Banner */}
-      {toastMessage && (
+      {/* Subtle Transient Feedback & Draft Saved Notification */}
+      {toastMessage ? (
         <div
           role="status"
           aria-live="polite"
           className="no-print fixed bottom-6 right-6 z-50 rounded-lg border border-[#141413] bg-[#141413] px-4 py-3 text-xs font-medium text-white shadow-lg"
         >
           {toastMessage}
+        </div>
+      ) : (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-hidden={!showSavedNotice}
+          className={`no-print pointer-events-none fixed bottom-6 right-6 z-50 inline-flex items-center gap-2 rounded-lg border border-[#E4E4E0] bg-white/95 px-3.5 py-2.5 text-xs font-medium text-[#141413] shadow-sm backdrop-blur-sm transition-all duration-200 ease-out ${
+            showSavedNotice ? 'translate-y-0 opacity-100' : 'translate-y-1.5 opacity-0'
+          }`}
+        >
+          <Check className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
+          <span>Draft saved</span>
+          {lastSavedAt && (
+            <span className="font-mono-tabular text-[11px] font-normal text-[#575752]">
+              · {lastSavedAt}
+            </span>
+          )}
         </div>
       )}
     </div>

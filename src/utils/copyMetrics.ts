@@ -142,19 +142,64 @@ export function analyzeProse(text: string): ProseTelemetry {
   };
 }
 
+export type BriefTargetProfileId = 'academic' | 'portfolio' | 'agency';
+
+export interface BriefTargets {
+  id: BriefTargetProfileId;
+  label: string;
+  targetWords: number;
+  targetCharacters: number;
+  targetTaglines: number;
+  targetHours: number;
+}
+
+export const BRIEF_TARGET_PROFILES: Record<BriefTargetProfileId, BriefTargets> = {
+  academic: {
+    id: 'academic',
+    label: 'Academic · 1,000w',
+    targetWords: 1000,
+    targetCharacters: 2,
+    targetTaglines: 3,
+    targetHours: 35,
+  },
+  portfolio: {
+    id: 'portfolio',
+    label: 'Portfolio · 1,500w',
+    targetWords: 1500,
+    targetCharacters: 3,
+    targetTaglines: 4,
+    targetHours: 35,
+  },
+  agency: {
+    id: 'agency',
+    label: 'Agency Pitch · 750w',
+    targetWords: 750,
+    targetCharacters: 2,
+    targetTaglines: 3,
+    targetHours: 20,
+  },
+};
+
 export interface BriefSummaryMetrics {
   totalWords: number;
+  targetWords: number;
   estimatedReadMinutes: number;
   deliverablesReady: number;
   deliverablesTotal: number;
   taglineCount: number;
+  targetTaglines: number;
   characterCount: number;
+  targetCharacters: number;
   rubricChecked: number;
   rubricTotal: number;
   loggedHours: number;
+  targetHours: number;
 }
 
-export function computeBriefMetrics(brief: CampaignBrief): BriefSummaryMetrics {
+export function computeBriefMetrics(
+  brief: CampaignBrief,
+  targets: BriefTargets = BRIEF_TARGET_PROFILES.academic
+): BriefSummaryMetrics {
   const textBlocks = [
     brief.brandName,
     brief.campaignTitle,
@@ -193,8 +238,8 @@ export function computeBriefMetrics(brief: CampaignBrief): BriefSummaryMetrics {
     countWords(brief.narrative.beginning) >= 15 &&
       countWords(brief.narrative.middle) >= 15 &&
       countWords(brief.narrative.end) >= 15,
-    brief.characters.length >= 2,
-    brief.taglines.length >= 3,
+    brief.characters.length >= targets.targetCharacters,
+    brief.taglines.length >= targets.targetTaglines,
     countWords(brief.copyPieces.printManifesto) >= 20 || countWords(brief.copyPieces.filmScript) >= 20,
     brief.alignmentMatrix.every((a) => countWords(a.narrativeEvidence) >= 8),
   ];
@@ -206,13 +251,17 @@ export function computeBriefMetrics(brief: CampaignBrief): BriefSummaryMetrics {
 
   return {
     totalWords,
+    targetWords: targets.targetWords,
     estimatedReadMinutes,
     deliverablesReady,
     deliverablesTotal: deliverablesChecks.length,
     taglineCount: brief.taglines.length,
+    targetTaglines: targets.targetTaglines,
     characterCount: brief.characters.length,
+    targetCharacters: targets.targetCharacters,
     rubricChecked,
     rubricTotal: brief.revisionChecklist.length,
     loggedHours,
+    targetHours: targets.targetHours,
   };
 }
