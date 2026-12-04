@@ -3,8 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Download, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Cloud,
+  CloudUpload,
+  Download,
+  Loader2,
+  LogIn,
+  LogOut,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { CampaignBrief, WorkspaceSection } from './types/campaign';
 import { CAMPAIGN_PRESETS } from './data/presets';
 import {
@@ -13,22 +26,36 @@ import {
   computeBriefMetrics,
 } from './utils/copyMetrics';
 import { downloadDocx } from './utils/docExporter';
+import {
+  auth,
+  deleteUserBrief,
+  ensureUserProfile,
+  listUserBriefs,
+  saveBriefToCloud,
+  SavedBriefRecord,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
 import { EditorialPlate } from './components/EditorialPlate';
 import { ConceptSection } from './components/ConceptSection';
 import { BrandVoiceSection } from './components/BrandVoiceSection';
 import { NarrativeSection } from './components/NarrativeSection';
 import { CopyAlignmentSection } from './components/CopyAlignmentSection';
 import { DocumentExportSection } from './components/DocumentExportSection';
+import { StudioLabSection } from './components/StudioLabSection';
 
 const STORAGE_KEY = 'folio-spine-week2-brief-v1';
 
-const NAV_ITEMS: Array<{ id: WorkspaceSection; navLabel: string; stepLabel: string }> = [
-  { id: 'concept', navLabel: 'Concept', stepLabel: '01. Concept & Brainstorming' },
-  { id: 'brand', navLabel: 'Brand Voice', stepLabel: '02. Brand Characterization' },
-  { id: 'narrative', navLabel: 'Narrative', stepLabel: '03. Narrative & Characters' },
-  { id: 'copy', navLabel: 'Copy & Brief', stepLabel: '04. Copywriting & Alignment' },
-  { id: 'document', navLabel: 'Document', stepLabel: '05. Revision & DOC Export' },
+const STEP_ITEMS: Array<{ id: WorkspaceSection; navLabel: string; stepLabel: string }> = [
+  { id: 'concept', navLabel: 'Concept', stepLabel: '01. Concept' },
+  { id: 'brand', navLabel: 'Brand Voice', stepLabel: '02. Brand Voice' },
+  { id: 'narrative', navLabel: 'Narrative', stepLabel: '03. Narrative' },
+  { id: 'copy', navLabel: 'Copy & Brief', stepLabel: '04. Copy & Brief' },
+  { id: 'document', navLabel: 'Document', stepLabel: '05. Document' },
+  { id: 'lab', navLabel: 'Studio Lab', stepLabel: '06. Studio Lab' },
 ];
+
+const HEADER_NAV_IDS: WorkspaceSection[] = ['concept', 'brand', 'narrative', 'copy', 'lab'];
 
 const PRESET_TABS: Array<{ key: CampaignBrief['presetKey']; label: string }> = [
   { key: 'solstice', label: 'Solstice Acoustics' },
@@ -65,12 +92,63 @@ export default function App() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [showSavedNotice, setShowSavedNotice] = useState(false);
 
+  // Firebase Auth & Cloud Firestore Brief Persistence
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [cloudBriefs, setCloudBriefs] = useState<SavedBriefRecord[]>([]);
+  const [activeCloudDocId, setActiveCloudDocId] = useState<string | null>(null);
+  const [isCloudBusy, setIsCloudBusy] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
   const workspaceRef = useRef<HTMLElement | null>(null);
   const hasMountedRef = useRef(false);
   const skipNextSavedNoticeRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const saveDebounceRef = useRef<number | null>(null);
   const hideNoticeTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setShowSavedNotice(false);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
+  }, []);
+
+  const refreshCloudBriefs = useCallback(async (currentUser: User) => {
+    try {
+      const records = await listUserBriefs(currentUser);
+      setCloudBriefs(records);
+      setCloudError(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load cloud briefs.';
+      setCloudError(msg);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          await ensureUserProfile(nextUser);
+          await refreshCloudBriefs(nextUser);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to sync Firebase profile.';
+          setCloudError(msg);
+        }
+      } else {
+        setCloudBriefs([]);
+        setActiveCloudDocId(null);
+        setCloudError(null);
+      }
+    });
+    return () => unsubscribe();
+  }, [refreshCloudBriefs]);
 
   useEffect(() => {
     try {
@@ -127,23 +205,13 @@ export default function App() {
     };
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setShowSavedNotice(false);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
-  };
-
   const handleUpdateBrief = (patch: Partial<CampaignBrief>) => {
     setBrief((prev) => ({ ...prev, ...patch }));
   };
 
   const handleSelectPreset = (key: CampaignBrief['presetKey']) => {
     skipNextSavedNoticeRef.current = true;
+    setActiveCloudDocId(null);
     setBrief(cloneBrief(CAMPAIGN_PRESETS[key]));
     const label = PRESET_TABS.find((p) => p.key === key)?.label || 'Preset';
     showToast(
@@ -157,6 +225,76 @@ export default function App() {
     skipNextSavedNoticeRef.current = true;
     setBrief(cloneBrief(CAMPAIGN_PRESETS[brief.presetKey]));
     showToast('Restored current template defaults.');
+  };
+
+  const handleSignIn = async () => {
+    setIsCloudBusy(true);
+    setCloudError(null);
+    try {
+      const signedInUser = await signInWithGoogle();
+      await refreshCloudBriefs(signedInUser);
+      showToast(`Signed in as ${signedInUser.displayName || signedInUser.email}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      setCloudError(msg);
+    } finally {
+      setIsCloudBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setIsCloudBusy(true);
+    try {
+      await signOutUser();
+      setActiveCloudDocId(null);
+      setCloudBriefs([]);
+      showToast('Signed out of Cloud Library.');
+    } finally {
+      setIsCloudBusy(false);
+    }
+  };
+
+  const handleSaveToCloud = async (asNew = false) => {
+    if (!user) return;
+    setIsCloudBusy(true);
+    setCloudError(null);
+    try {
+      const docId = await saveBriefToCloud(user, brief, asNew ? undefined : activeCloudDocId ?? undefined);
+      setActiveCloudDocId(docId);
+      await refreshCloudBriefs(user);
+      showToast(asNew ? 'Saved a new brief snapshot to Firestore.' : 'Brief synced to Firestore.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save brief to Firestore.';
+      setCloudError(msg);
+    } finally {
+      setIsCloudBusy(false);
+    }
+  };
+
+  const handleLoadCloudBrief = (record: SavedBriefRecord) => {
+    skipNextSavedNoticeRef.current = true;
+    setBrief(cloneBrief(record.brief));
+    setActiveCloudDocId(record.docId);
+    showToast(`Loaded "${record.brief.brandName || 'Untitled Brief'}" from Cloud Library.`);
+  };
+
+  const handleDeleteCloudBrief = async (docId: string) => {
+    if (!user) return;
+    setIsCloudBusy(true);
+    setCloudError(null);
+    try {
+      await deleteUserBrief(user, docId);
+      if (activeCloudDocId === docId) {
+        setActiveCloudDocId(null);
+      }
+      await refreshCloudBriefs(user);
+      showToast('Removed brief from Cloud Library.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete brief.';
+      setCloudError(msg);
+    } finally {
+      setIsCloudBusy(false);
+    }
   };
 
   const handleNavigateSection = (section: WorkspaceSection, scrollToStudio = true) => {
@@ -179,14 +317,16 @@ export default function App() {
     Math.round((metrics.deliverablesReady / metrics.deliverablesTotal) * 100)
   );
   const suiteTargetTotal = metrics.targetCharacters + metrics.targetTaglines;
-  const suiteCurrentTotal = Math.min(metrics.characterCount, metrics.targetCharacters) +
+  const suiteCurrentTotal =
+    Math.min(metrics.characterCount, metrics.targetCharacters) +
     Math.min(metrics.taglineCount, metrics.targetTaglines);
   const suitePct = Math.min(100, Math.round((suiteCurrentTotal / suiteTargetTotal) * 100));
   const effortPct = Math.min(100, Math.round((metrics.loggedHours / metrics.targetHours) * 100));
   const wordsRemaining = Math.max(0, metrics.targetWords - metrics.totalWords);
-  const currentIdx = NAV_ITEMS.findIndex((item) => item.id === activeSection);
-  const prevItem = currentIdx > 0 ? NAV_ITEMS[currentIdx - 1] : null;
-  const nextItem = currentIdx < NAV_ITEMS.length - 1 ? NAV_ITEMS[currentIdx + 1] : null;
+  const currentIdx = STEP_ITEMS.findIndex((item) => item.id === activeSection);
+  const prevItem = currentIdx > 0 ? STEP_ITEMS[currentIdx - 1] : null;
+  const nextItem = currentIdx < STEP_ITEMS.length - 1 ? STEP_ITEMS[currentIdx + 1] : null;
+  const headerNavItems = STEP_ITEMS.filter((item) => HEADER_NAV_IDS.includes(item.id));
 
   return (
     <div className="min-h-screen bg-[#F8F8F6] text-[#141413]">
@@ -210,7 +350,7 @@ export default function App() {
             aria-label="Brief chapters"
             className="hidden md:flex items-center gap-7 text-sm font-medium text-[#575752]"
           >
-            {NAV_ITEMS.map((item) => {
+            {headerNavItems.map((item) => {
               const active = activeSection === item.id;
               return (
                 <button
@@ -218,9 +358,7 @@ export default function App() {
                   type="button"
                   onClick={() => handleNavigateSection(item.id, true)}
                   className={`relative py-1 transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'text-[#141413]'
-                      : 'text-[#575752] hover:text-[#141413]'
+                    active ? 'text-[#141413]' : 'text-[#575752] hover:text-[#141413]'
                   }`}
                 >
                   {item.navLabel}
@@ -264,8 +402,8 @@ export default function App() {
                 <p className="max-w-xl text-[15px] leading-relaxed text-[#575752]">
                   Build a complete advertising campaign framework for a hypothetical brand—from raw
                   sensory brainstorming and brand characterization to a structured beginning,
-                  middle, and end narrative, character profiles, taglines, and a print-ready Word
-                  manuscript.
+                  middle, and end narrative, character profiles, taglines, live translation, cited
+                  research, and a print-ready Word manuscript.
                 </p>
               </div>
 
@@ -294,7 +432,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Full-Width Below-Hero Strip: Brand Campaign Presets + Real-Time Manuscript Metrics */}
+          {/* Full-Width Below-Hero Strip: Brand Presets, Cloud Library, and Metrics */}
           <div className="mt-12 border-t border-[#E4E4E0] pt-8 space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -303,7 +441,7 @@ export default function App() {
                 </span>
                 <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F1F1EE] p-1">
                   {PRESET_TABS.map((preset) => {
-                    const active = brief.presetKey === preset.key;
+                    const active = brief.presetKey === preset.key && !activeCloudDocId;
                     return (
                       <button
                         key={preset.key}
@@ -330,6 +468,129 @@ export default function App() {
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset Template
               </button>
+            </div>
+
+            {/* Firestore Cloud Persistence Bar */}
+            <div className="border-t border-[#E4E4E0] pt-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#141413]">
+                    <Cloud className="h-3.5 w-3.5 text-[#2563EB]" />
+                    Cloud Library (Firestore)
+                  </span>
+                  {!authReady ? (
+                    <span className="text-xs text-[#575752]">Checking session…</span>
+                  ) : user ? (
+                    <span className="text-xs text-[#575752]">
+                      Signed in as{' '}
+                      <strong className="font-medium text-[#141413]">
+                        {user.displayName || user.email}
+                      </strong>
+                    </span>
+                  ) : (
+                    <span className="text-xs text-[#575752]">
+                      Sign in with Google to save briefs, file analyses, and research reports across sessions.
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {user ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isCloudBusy}
+                        onClick={() => handleSaveToCloud(false)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#141413] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#2563EB] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        {isCloudBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CloudUpload className="h-3.5 w-3.5" />
+                        )}
+                        {activeCloudDocId ? 'Update Cloud Brief' : 'Save to Cloud'}
+                      </button>
+                      {activeCloudDocId && (
+                        <button
+                          type="button"
+                          disabled={isCloudBusy}
+                          onClick={() => handleSaveToCloud(true)}
+                          className="rounded-lg border border-[#E4E4E0] bg-white px-3 py-1.5 text-xs font-medium text-[#141413] hover:border-[#141413] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          Save as New
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isCloudBusy}
+                        onClick={handleSignOut}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E4E4E0] bg-white px-3 py-1.5 text-xs font-medium text-[#575752] hover:text-[#141413] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isCloudBusy || !authReady}
+                      onClick={handleSignIn}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#141413] bg-white px-3.5 py-1.5 text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {isCloudBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <LogIn className="h-3.5 w-3.5" />
+                      )}
+                      Sign in with Google
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {cloudError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+                  {cloudError}
+                </div>
+              )}
+
+              {user && cloudBriefs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium text-[#575752]">Saved in Cloud:</span>
+                  {cloudBriefs.map((rec) => {
+                    const isCurrent = activeCloudDocId === rec.docId;
+                    return (
+                      <div
+                        key={rec.docId}
+                        className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                          isCurrent
+                            ? 'border-[#2563EB] bg-[#EFF6FF] text-[#141413]'
+                            : 'border-[#E4E4E0] bg-[#FAFAF8] text-[#141413]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleLoadCloudBrief(rec)}
+                          className="font-medium hover:text-[#2563EB] transition-colors"
+                        >
+                          {rec.brief.brandName || 'Untitled Brief'}
+                        </button>
+                        <span className="font-mono-tabular text-[11px] text-[#575752]">
+                          {rec.updatedAtLabel}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${rec.brief.brandName || 'brief'}`}
+                          onClick={() => handleDeleteCloudBrief(rec.docId)}
+                          className="text-[#575752] hover:text-red-600 transition-colors"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Brief Requirement Target Profile Bar */}
@@ -469,7 +730,7 @@ export default function App() {
         </div>
       </section>
 
-      {/* Main 5-Stage Editorial Brief Workbench */}
+      {/* Main Editorial Brief Workbench + Studio Intelligence Lab */}
       <main
         ref={workspaceRef}
         className="mx-auto max-w-[1280px] px-6 py-10 lg:py-14 scroll-mt-16"
@@ -477,7 +738,7 @@ export default function App() {
         {/* Step Navigation Bar (Accessible on Mobile & Desktop) */}
         <div className="no-print mb-10 overflow-x-auto pb-1">
           <div className="inline-flex min-w-full items-center gap-1 rounded-xl border border-[#E4E4E0] bg-[#F1F1EE] p-1">
-            {NAV_ITEMS.map((item) => {
+            {STEP_ITEMS.map((item) => {
               const active = activeSection === item.id;
               return (
                 <button
@@ -500,7 +761,12 @@ export default function App() {
         {/* Active Section View */}
         <div>
           {activeSection === 'concept' && (
-            <ConceptSection brief={brief} onUpdate={handleUpdateBrief} />
+            <ConceptSection
+              brief={brief}
+              onUpdate={handleUpdateBrief}
+              onNotify={showToast}
+              onOpenTagStudio={() => handleNavigateSection('lab', true)}
+            />
           )}
           {activeSection === 'brand' && (
             <BrandVoiceSection brief={brief} onUpdate={handleUpdateBrief} />
@@ -514,6 +780,14 @@ export default function App() {
           {activeSection === 'document' && (
             <DocumentExportSection
               brief={brief}
+              onUpdate={handleUpdateBrief}
+              onNotify={showToast}
+            />
+          )}
+          {activeSection === 'lab' && (
+            <StudioLabSection
+              brief={brief}
+              user={user}
               onUpdate={handleUpdateBrief}
               onNotify={showToast}
             />
@@ -569,7 +843,7 @@ export default function App() {
               ? 'Saving draft…'
               : saveState === 'saved' && lastSavedAt
               ? `Draft saved at ${lastSavedAt} · Export .DOCX, .DOC, or .MD anytime`
-              : 'All edits save locally · Export .DOCX, .DOC, or .MD anytime'}
+              : 'All edits save locally · Sign in to sync with Firestore'}
           </p>
         </div>
       </footer>

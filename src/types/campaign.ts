@@ -3,7 +3,8 @@ export type WorkspaceSection =
   | 'brand'
   | 'narrative'
   | 'copy'
-  | 'document';
+  | 'document'
+  | 'lab';
 
 export type NarrativeFrameworkId =
   | 'three-act'
@@ -113,6 +114,7 @@ export interface CampaignBrief {
   emotionalTension: string;
   campaignFormat: string;
   mediaChannels: string[];
+  campaignTags?: string[];
   brainstormNotes: BrainstormNote[];
 
   // 02. Brand Characterization & Voice

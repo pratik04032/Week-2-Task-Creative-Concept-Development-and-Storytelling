@@ -1,0 +1,351 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private authenticated user profile synced via Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "SavedBrief": {
+      "title": "Saved Creative Brief",
+      "description": "A user's creative concept and storytelling campaign brief persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "presetKey": {
+          "type": "string",
+          "enum": ["solstice", "loom", "nori", "blank"],
+          "maxLength": 24
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "submissionDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "brandName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "productCategory": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "campaignTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bigIdea": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "emotionalTension": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "campaignFormat": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "archetype": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "brandEssence": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "toneSummary": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "framework": {
+          "type": "string",
+          "enum": ["three-act", "pas", "heros-journey", "pixar-spine"],
+          "maxLength": 32
+        },
+        "mediaChannels": {
+          "type": "array",
+          "description": "Up to 20 campaign channels."
+        },
+        "campaignTags": {
+          "type": "array",
+          "description": "Up to 30 auto-generated or custom campaign tags."
+        },
+        "brandValues": {
+          "type": "array",
+          "description": "Up to 20 brand values."
+        },
+        "usps": {
+          "type": "array",
+          "description": "Up to 20 unique selling propositions."
+        },
+        "keyMessages": {
+          "type": "array",
+          "description": "Up to 20 key messaging points."
+        },
+        "weSoundLike": {
+          "type": "array",
+          "description": "Up to 20 tone-of-voice do rules."
+        },
+        "weNeverSoundLike": {
+          "type": "array",
+          "description": "Up to 20 tone-of-voice don't rules."
+        },
+        "palette": {
+          "type": "object",
+          "description": "Brand art direction color hex map."
+        },
+        "targetAudience": {
+          "type": "object",
+          "description": "Demographics, psychographics, and unspoken desire."
+        },
+        "narrative": {
+          "type": "object",
+          "description": "Beginning, middle, end, and brand personality thread."
+        },
+        "copyPieces": {
+          "type": "object",
+          "description": "Film script, print manifesto, and OOH series."
+        },
+        "brainstormNotes": {
+          "type": "array",
+          "description": "Up to 60 brainstorming notes."
+        },
+        "voiceAxes": {
+          "type": "array",
+          "description": "Up to 8 voice spectrum axes."
+        },
+        "emotionalArc": {
+          "type": "array",
+          "description": "Up to 8 narrative emotional arc beats."
+        },
+        "characters": {
+          "type": "array",
+          "description": "Up to 20 character definitions."
+        },
+        "taglines": {
+          "type": "array",
+          "description": "Up to 30 tagline candidates."
+        },
+        "alignmentMatrix": {
+          "type": "array",
+          "description": "Up to 10 brand alignment pillars."
+        },
+        "revisionChecklist": {
+          "type": "array",
+          "description": "Up to 25 revision check items."
+        },
+        "worklog": {
+          "type": "array",
+          "description": "Up to 15 effort worklog entries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "presetKey",
+        "authorName",
+        "submissionDate",
+        "brandName",
+        "productCategory",
+        "campaignTitle",
+        "bigIdea",
+        "emotionalTension",
+        "campaignFormat",
+        "archetype",
+        "brandEssence",
+        "toneSummary",
+        "framework",
+        "mediaChannels",
+        "campaignTags",
+        "brandValues",
+        "usps",
+        "keyMessages",
+        "weSoundLike",
+        "weNeverSoundLike",
+        "palette",
+        "targetAudience",
+        "narrative",
+        "copyPieces",
+        "brainstormNotes",
+        "voiceAxes",
+        "emotionalArc",
+        "characters",
+        "taglines",
+        "alignmentMatrix",
+        "revisionChecklist",
+        "worklog",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResearchReport": {
+      "title": "Saved Research Report",
+      "description": "A saved web or Deep Research report with citations.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["deep-research", "grounded-search"],
+          "maxLength": 32
+        },
+        "interactionId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "failed"],
+          "maxLength": 24
+        },
+        "reportText": {
+          "type": "string",
+          "maxLength": 80000
+        },
+        "sources": {
+          "type": "array",
+          "description": "Up to 50 cited source references."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "query",
+        "mode",
+        "interactionId",
+        "status",
+        "reportText",
+        "sources",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentAnalysis": {
+      "title": "Saved Document Analysis",
+      "description": "Structured summary and extracted brand signals from an uploaded PDF/Office file.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "keyTakeaways": {
+          "type": "array",
+          "description": "Up to 20 extracted takeaways."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fileName",
+        "mimeType",
+        "question",
+        "summary",
+        "answer",
+        "keyTakeaways",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile containing PII (email) restricted strictly to the owner."
+    },
+    "/users/{userId}/briefs/{briefId}": {
+      "schema": { "$ref": "#/entities/SavedBrief" },
+      "description": "User-owned Creative Concept and Storytelling Briefs."
+    },
+    "/users/{userId}/researchReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ResearchReport" },
+      "description": "User-owned Deep Research and Grounded Search reports."
+    },
+    "/users/{userId}/documentAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/DocumentAnalysis" },
+      "description": "User-owned PDF and Office document analysis records."
+    }
+  }
+}

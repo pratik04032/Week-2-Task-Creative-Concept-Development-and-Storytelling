@@ -1,0 +1,247 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // Entity Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: SavedBrief
+    function isValidSavedBrief(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'presetKey', 'authorName', 'submissionDate', 'brandName',
+          'productCategory', 'campaignTitle', 'bigIdea', 'emotionalTension',
+          'campaignFormat', 'archetype', 'brandEssence', 'toneSummary', 'framework',
+          'mediaChannels', 'campaignTags', 'brandValues', 'usps', 'keyMessages', 'weSoundLike',
+          'weNeverSoundLike', 'palette', 'targetAudience', 'narrative', 'copyPieces',
+          'brainstormNotes', 'voiceAxes', 'emotionalArc', 'characters', 'taglines',
+          'alignmentMatrix', 'revisionChecklist', 'worklog', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'presetKey', 'authorName', 'submissionDate', 'brandName',
+          'productCategory', 'campaignTitle', 'bigIdea', 'emotionalTension',
+          'campaignFormat', 'archetype', 'brandEssence', 'toneSummary', 'framework',
+          'mediaChannels', 'campaignTags', 'brandValues', 'usps', 'keyMessages', 'weSoundLike',
+          'weNeverSoundLike', 'palette', 'targetAudience', 'narrative', 'copyPieces',
+          'brainstormNotes', 'voiceAxes', 'emotionalArc', 'characters', 'taglines',
+          'alignmentMatrix', 'revisionChecklist', 'worklog', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.presetKey is string && data.presetKey.size() <= 24
+        && data.presetKey in ['solstice', 'loom', 'nori', 'blank']
+        && data.authorName is string && data.authorName.size() <= 120
+        && data.submissionDate is string && data.submissionDate.size() <= 40
+        && data.brandName is string && data.brandName.size() <= 120
+        && data.productCategory is string && data.productCategory.size() <= 200
+        && data.campaignTitle is string && data.campaignTitle.size() <= 200
+        && data.bigIdea is string && data.bigIdea.size() <= 5000
+        && data.emotionalTension is string && data.emotionalTension.size() <= 4000
+        && data.campaignFormat is string && data.campaignFormat.size() <= 240
+        && data.archetype is string && data.archetype.size() <= 40
+        && data.brandEssence is string && data.brandEssence.size() <= 500
+        && data.toneSummary is string && data.toneSummary.size() <= 3000
+        && data.framework is string && data.framework.size() <= 32
+        && data.framework in ['three-act', 'pas', 'heros-journey', 'pixar-spine']
+        && isBoundedStringList(data.mediaChannels, 20)
+        && isBoundedStringList(data.campaignTags, 30)
+        && isBoundedStringList(data.brandValues, 20)
+        && isBoundedStringList(data.usps, 20)
+        && isBoundedStringList(data.keyMessages, 20)
+        && isBoundedStringList(data.weSoundLike, 20)
+        && isBoundedStringList(data.weNeverSoundLike, 20)
+        && data.palette is map
+        && data.targetAudience is map
+        && data.narrative is map
+        && data.copyPieces is map
+        && isBoundedMapList(data.brainstormNotes, 60)
+        && isBoundedMapList(data.voiceAxes, 8)
+        && isBoundedMapList(data.emotionalArc, 8)
+        && isBoundedMapList(data.characters, 20)
+        && isBoundedMapList(data.taglines, 30)
+        && isBoundedMapList(data.alignmentMatrix, 10)
+        && isBoundedMapList(data.revisionChecklist, 25)
+        && isBoundedMapList(data.worklog, 15)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: ResearchReport
+    function isValidResearchReport(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'query', 'mode', 'interactionId', 'status',
+          'reportText', 'sources', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'query', 'mode', 'interactionId', 'status',
+          'reportText', 'sources', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 1000
+        && data.mode is string && data.mode.size() <= 32
+        && data.mode in ['deep-research', 'grounded-search']
+        && data.interactionId is string && data.interactionId.size() <= 200
+        && data.status is string && data.status.size() <= 24
+        && data.status in ['completed', 'failed']
+        && data.reportText is string && data.reportText.size() <= 80000
+        && isBoundedMapList(data.sources, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Entity Blueprint: DocumentAnalysis
+    function isValidDocumentAnalysis(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'fileName', 'mimeType', 'question', 'summary',
+          'answer', 'keyTakeaways', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fileName', 'mimeType', 'question', 'summary',
+          'answer', 'keyTakeaways', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 160
+        && data.question is string && data.question.size() <= 1000
+        && data.summary is string && data.summary.size() <= 40000
+        && data.answer is string && data.answer.size() <= 40000
+        && isBoundedStringList(data.keyTakeaways, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: /users/{userId} (PII strictly owner-isolated)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      // Collection 2: /users/{userId}/briefs/{briefId}
+      match /briefs/{briefId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(briefId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(briefId)
+          && isValidSavedBrief(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(userId) && isValidId(briefId)
+          && isValidSavedBrief(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'presetKey', 'authorName', 'submissionDate', 'brandName',
+            'productCategory', 'campaignTitle', 'bigIdea', 'emotionalTension',
+            'campaignFormat', 'archetype', 'brandEssence', 'toneSummary', 'framework',
+            'mediaChannels', 'campaignTags', 'brandValues', 'usps', 'keyMessages', 'weSoundLike',
+            'weNeverSoundLike', 'palette', 'targetAudience', 'narrative', 'copyPieces',
+            'brainstormNotes', 'voiceAxes', 'emotionalArc', 'characters', 'taglines',
+            'alignmentMatrix', 'revisionChecklist', 'worklog', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(briefId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Collection 3: /users/{userId}/researchReports/{reportId}
+      match /researchReports/{reportId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(reportId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(reportId)
+          && isValidResearchReport(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false; // Terminal records: create or delete only
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reportId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Collection 4: /users/{userId}/documentAnalyses/{analysisId}
+      match /documentAnalyses/{analysisId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(analysisId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidId(analysisId)
+          && isValidDocumentAnalysis(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if false; // Immutable analysis records: create or delete only
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(analysisId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

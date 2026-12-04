@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
-import { Plus, Star, Trash2, ArrowUpRight } from 'lucide-react';
+import { Plus, Star, Trash2, ArrowUpRight, Loader2, Sparkles, Tag, X } from 'lucide-react';
 import { BrainstormNote, CampaignBrief } from '../types/campaign';
 import { INSPIRATION_SEEDS } from '../data/presets';
+import { buildBriefTagContext } from './AutoTagPanel';
 
 interface ConceptSectionProps {
   brief: CampaignBrief;
   onUpdate: (patch: Partial<CampaignBrief>) => void;
+  onNotify?: (msg: string) => void;
+  onOpenTagStudio?: () => void;
 }
 
 const NOTE_CATEGORIES: BrainstormNote['category'][] = [
@@ -26,12 +29,22 @@ const CHANNEL_OPTIONS = [
   'In-Store Monograph Card',
 ];
 
-export const ConceptSection: React.FC<ConceptSectionProps> = ({ brief, onUpdate }) => {
+export const ConceptSection: React.FC<ConceptSectionProps> = ({
+  brief,
+  onUpdate,
+  onNotify,
+  onOpenTagStudio,
+}) => {
   const [newNoteText, setNewNoteText] = useState('');
   const [newNoteCategory, setNewNoteCategory] =
     useState<BrainstormNote['category']>('Sensory Anchor');
   const [seedFilter, setSeedFilter] = useState<'All' | BrainstormNote['category']>('All');
   const [customChannel, setCustomChannel] = useState('');
+  const [customTag, setCustomTag] = useState('');
+  const [autoTagLoading, setAutoTagLoading] = useState(false);
+  const [autoTagError, setAutoTagError] = useState<string | null>(null);
+
+  const campaignTags = brief.campaignTags ?? [];
 
   const addBrainstormNote = (text: string, category: BrainstormNote['category']) => {
     const trimmed = text.trim();
@@ -86,6 +99,52 @@ export const ConceptSection: React.FC<ConceptSectionProps> = ({ brief, onUpdate 
     if (!trimmed || brief.mediaChannels.includes(trimmed)) return;
     onUpdate({ mediaChannels: [...brief.mediaChannels, trimmed] });
     setCustomChannel('');
+  };
+
+  const addCustomTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = customTag.trim().slice(0, 60);
+    if (!trimmed || campaignTags.includes(trimmed)) {
+      setCustomTag('');
+      return;
+    }
+    onUpdate({ campaignTags: [...campaignTags, trimmed].slice(0, 30) });
+    setCustomTag('');
+  };
+
+  const removeTag = (tag: string) => {
+    onUpdate({ campaignTags: campaignTags.filter((t) => t !== tag) });
+  };
+
+  const handleQuickAutoTag = async () => {
+    const context = buildBriefTagContext(brief);
+    if (!context.trim()) {
+      setAutoTagError('Add a brand name, category, or Big Idea above first.');
+      return;
+    }
+    setAutoTagLoading(true);
+    setAutoTagError(null);
+    try {
+      const res = await fetch('/api/tags/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ briefContext: context, style: 'balanced' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not auto-generate tags.');
+      }
+      const generated: string[] = Array.isArray(data.recommendedTopTags)
+        ? data.recommendedTopTags
+        : [];
+      const merged = Array.from(new Set([...campaignTags, ...generated])).slice(0, 30);
+      onUpdate({ campaignTags: merged });
+      onNotify?.(`Auto-generated ${generated.length} campaign tags from your brief.`);
+    } catch (err) {
+      setAutoTagError(err instanceof Error ? err.message : 'Unable to generate tags.');
+    } finally {
+      setAutoTagLoading(false);
+    }
   };
 
   const visibleSeeds =
@@ -284,6 +343,92 @@ export const ConceptSection: React.FC<ConceptSectionProps> = ({ brief, onUpdate 
                 className="rounded-lg border border-[#141413] bg-white px-4 py-2 text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 Add Channel
+              </button>
+            </form>
+          </div>
+
+          {/* Campaign Tags & Quick Auto-Tag Generator */}
+          <div className="rounded-xl border border-[#E4E4E0] bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-medium text-[#141413]">
+                  Campaign Tags &amp; Auto-Tagging
+                </h3>
+                <p className="text-xs text-[#575752]">
+                  Auto-extract story themes, sensory keywords, and launch hashtags from your brief.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={autoTagLoading}
+                  onClick={handleQuickAutoTag}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {autoTagLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {autoTagLoading ? 'Generating…' : 'Auto-Generate Tags'}
+                </button>
+                {onOpenTagStudio && (
+                  <button
+                    type="button"
+                    onClick={onOpenTagStudio}
+                    className="rounded-lg border border-[#E4E4E0] bg-white px-3 py-2 text-xs font-medium text-[#141413] hover:border-[#141413] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Open Tag Studio
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {autoTagError && (
+              <div className="rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                {autoTagError}
+              </div>
+            )}
+
+            {campaignTags.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {campaignTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E4E0] bg-[#F8F8F6] px-2.5 py-1 text-xs font-medium text-[#141413]"
+                  >
+                    <Tag className="h-3 w-3 text-[#2563EB]" />
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      aria-label={`Remove ${tag}`}
+                      className="ml-0.5 text-[#7A7A73] hover:text-[#DC2626] transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#7A7A73]">
+                No tags yet. Click Auto-Generate Tags to extract signature tags from this concept.
+              </p>
+            )}
+
+            <form onSubmit={addCustomTag} className="flex gap-2 pt-1">
+              <input
+                type="text"
+                value={customTag}
+                onChange={(e) => setCustomTag(e.target.value)}
+                placeholder="Add a tag manually (e.g. quiet-luxury, #UnhurriedRoom)"
+                className="flex-1 rounded-lg border border-[#E4E4E0] bg-[#F8F8F6] px-3.5 py-2 text-xs text-[#141413] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-lg border border-[#141413] bg-white px-4 py-2 text-xs font-medium text-[#141413] hover:bg-[#141413] hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                Add Tag
               </button>
             </form>
           </div>
